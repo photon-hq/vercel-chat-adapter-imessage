@@ -2446,6 +2446,94 @@ describe("parseMessage", () => {
   });
 });
 
+describe("inbound attachment downloads", () => {
+  it("exposes fetchData for files and voice notes, including nested ones", async () => {
+    const adapter = cloudAdapter();
+    const space = makeSpace("iMessage;-;+1987654321");
+    const bytes = (label: string) => Buffer.from(`bytes:${label}`);
+    const read = (label: string) => vi.fn(async () => bytes(label));
+    const reads = {
+      pdf: read("pdf"),
+      voice: read("voice"),
+      reply: read("reply"),
+    };
+    const raw = makeMessage("msg-files", space, {
+      type: "group",
+      items: [
+        { content: { type: "text", text: "Files" } },
+        {
+          content: {
+            type: "attachment",
+            name: "doc.pdf",
+            mimeType: "application/pdf",
+            size: 2048,
+            read: reads.pdf,
+          },
+        },
+        {
+          content: {
+            type: "voice",
+            name: "memo.m4a",
+            mimeType: "audio/mp4",
+            read: reads.voice,
+          },
+        },
+        {
+          content: {
+            type: "reply",
+            target: { id: "original-1" },
+            content: {
+              type: "attachment",
+              name: "reply.png",
+              mimeType: "image/png",
+              size: 10,
+              read: reads.reply,
+            },
+          },
+        },
+      ],
+    });
+
+    const message = adapter.parseMessage(raw);
+    const [pdf, voice, reply] = message.attachments;
+
+    expect(pdf).toEqual(
+      expect.objectContaining({ type: "file", name: "doc.pdf", size: 2048 })
+    );
+    expect(voice).toEqual(
+      expect.objectContaining({ type: "audio", name: "memo.m4a" })
+    );
+    expect(voice?.size).toBeUndefined();
+    expect(reads.pdf).not.toHaveBeenCalled();
+    expect(await pdf?.fetchData?.()).toEqual(bytes("pdf"));
+    expect(await voice?.fetchData?.()).toEqual(bytes("voice"));
+    expect(await reply?.fetchData?.()).toEqual(bytes("reply"));
+    expect(reads.pdf).toHaveBeenCalledOnce();
+  });
+
+  it("leaves fetchData unset when the content cannot be downloaded", async () => {
+    const adapter = webhookAdapter();
+    await init(adapter);
+
+    await adapter.handleWebhook(
+      signedWebhookRequest({
+        body: textMessagePayload({
+          content: {
+            type: "attachment",
+            name: "photo.jpg",
+            mimeType: "image/jpeg",
+          },
+        }),
+      })
+    );
+
+    const message = mockChat.processMessage.mock.calls[0]?.[2];
+    expect(message.attachments).toHaveLength(1);
+    expect(message.attachments[0].fetchData).toBeUndefined();
+    expect(message.attachments[0].size).toBeUndefined();
+  });
+});
+
 describe("openModal", () => {
   const sampleModal: ModalElement = {
     type: "modal",

@@ -49,7 +49,8 @@ export function buildChatMessageFromFields(
       type: getAttachmentType(a.mimeType),
       name: a.name,
       mimeType: a.mimeType,
-      size: a.size ?? 0,
+      ...(a.size === undefined ? {} : { size: a.size }),
+      ...(a.read ? { fetchData: a.read } : {}),
     })),
     raw: fields.raw,
     isMention: isDMChatGuid(fields.chatGuid),
@@ -96,20 +97,36 @@ function extractText(content: SpectrumContent): string {
 interface ExtractedAttachment {
   mimeType: string;
   name: string;
+  /** Downloads the file. Present on live spectrum-ts content, absent on plain webhook JSON. */
+  read?: () => Promise<Buffer>;
   size?: number;
+}
+
+/** The content's lazy download, when it has one, so the Chat SDK can fetch the bytes. */
+function readerOf(content: unknown): (() => Promise<Buffer>) | undefined {
+  const read = (content as { read?: unknown }).read;
+  return typeof read === "function"
+    ? () => (read as () => Promise<Buffer>).call(content)
+    : undefined;
 }
 
 function extractAttachments(content: SpectrumContent): ExtractedAttachment[] {
   const out: ExtractedAttachment[] = [];
   const visit = (c: SpectrumContent): void => {
     if (c.type === "attachment") {
-      out.push({ name: c.name, mimeType: c.mimeType, size: c.size });
+      out.push({
+        name: c.name,
+        mimeType: c.mimeType,
+        size: c.size,
+        read: readerOf(c),
+      });
     } else if (c.type === "voice") {
       const voice = c as { mimeType: string; name?: string; size?: number };
       out.push({
         name: voice.name ?? "voice",
         mimeType: voice.mimeType,
         size: voice.size,
+        read: readerOf(c),
       });
     } else if (c.type === "reply" && c.content) {
       visit(c.content);
