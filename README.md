@@ -230,6 +230,7 @@ IMESSAGE_WEBHOOK_SECRET=whsec_...               # per-webhook signing secret
 | Mark read | Yes (`markRead`) |
 | Typing indicator | Yes |
 | Message effects | Yes (`sendEffect`) |
+| Safe retries | Yes (`clientMessageId`) |
 | Mini-app cards | Yes (`sendMiniApp`) |
 | Voice messages | Yes (`sendVoice`) |
 | Chat background | Yes (`setBackground`) |
@@ -286,7 +287,7 @@ bot.onModalSubmit("fav-color", async (event) => {
 });
 ```
 
-**Not supported:** `Select.placeholder`/`label`, `TextInput`, `RadioSelect`, `Modal.submitLabel`/`closeLabel`, more than one `Select`, and poll vote *deselection*. Polls in the same chat must have distinct titles (votes are matched back to the modal by title).
+**Not supported:** `Select.placeholder`/`label`, `TextInput`, `RadioSelect`, `Modal.submitLabel`/`closeLabel`, more than one `Select`, and poll vote *deselection*.
 
 ## Tapback reactions
 
@@ -300,6 +301,23 @@ iMessage uses tapbacks instead of emoji reactions. Outbound reactions map standa
 | `laugh` | Laugh |
 | `emphasize` / `exclamation` | Emphasize |
 | `question` | Question |
+
+## Safe retries
+
+A post that times out on your side can still reach the recipient. Pass a `clientMessageId` to `postMessage` so a retry cannot deliver it twice:
+
+```typescript
+const clientMessageId = crypto.randomUUID(); // store this with your job
+
+await adapter.postMessage(thread.id, "Your order shipped", { clientMessageId });
+```
+
+- Retry with the same id and the same message, from the same number, within one hour.
+- Use a globally unique id, such as a UUID. Shared numbers serve many projects, so an id such as `"1"` can collide.
+- Text and each file are sent as separate iMessages. A retry skips the parts that were already handled and sends the rest.
+- If nothing is left to send, `postMessage` throws an error whose `code` is `"duplicateMessage"`. An earlier attempt was sent, or its outcome could not be confirmed, so check the conversation before you send again with a new id.
+
+`openModal` accepts the same options as its fourth argument. `thread.post()` cannot carry the id; call the adapter directly.
 
 ## Message effects
 

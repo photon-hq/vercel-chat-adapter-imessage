@@ -1,3 +1,4 @@
+export type { SendOptions } from "@spectrum-ts/core";
 export { iMessageAdapter } from "./adapter";
 export {
   type BackgroundBytes,

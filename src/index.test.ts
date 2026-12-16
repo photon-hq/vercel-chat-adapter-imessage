@@ -2666,6 +2666,196 @@ describe("poll vote -> processModalSubmit", () => {
   });
 });
 
+describe("clientMessageId", () => {
+  const threadId = "imessage:iMessage;-;+1234567890";
+  const duplicate = () =>
+    Object.assign(new Error("already processed"), { code: "duplicateMessage" });
+  const files = [
+    { data: Buffer.from("a"), filename: "a.png" },
+    { data: Buffer.from("b"), filename: "b.png" },
+  ];
+
+  const prime = async () => {
+    const adapter = cloudAdapter();
+    await init(adapter);
+    const { space } = await primeInbound(adapter, {
+      chatGuid: "iMessage;-;+1234567890",
+      sendResult: { id: "sent-1" },
+    });
+    return { adapter, space };
+  };
+
+  it("passes the id through for a single message", async () => {
+    const { adapter, space } = await prime();
+
+    await adapter.postMessage(threadId, "hi", { clientMessageId: "order-1" });
+
+    expect(space.send).toHaveBeenCalledExactlyOnceWith(
+      { __kind: "text", text: "hi" },
+      { clientMessageId: "order-1" }
+    );
+  });
+
+  it("gives text and each file its own stable id", async () => {
+    const { adapter, space } = await prime();
+
+    await adapter.postMessage(
+      threadId,
+      { raw: "hi", files },
+      { clientMessageId: "order-1" }
+    );
+
+    expect(space.send.mock.calls.map((call: unknown[]) => call[1])).toEqual([
+      { clientMessageId: "order-1" },
+      { clientMessageId: "order-1:1" },
+      { clientMessageId: "order-1:2" },
+    ]);
+  });
+
+  it("delivers the missing parts when a retry finds earlier ones sent", async () => {
+    const { adapter, space } = await prime();
+    space.send.mockRejectedValueOnce(duplicate());
+
+    const sent = await adapter.postMessage(
+      threadId,
+      { raw: "hi", files },
+      { clientMessageId: "order-1" }
+    );
+
+    expect(space.send).toHaveBeenCalledTimes(3);
+    expect(sent.id).toBe("sent-1");
+  });
+
+  it("throws duplicateMessage when nothing was left to send", async () => {
+    const { adapter, space } = await prime();
+    space.send.mockRejectedValue(duplicate());
+
+    await expect(
+      adapter.postMessage(threadId, "hi", { clientMessageId: "order-1" })
+    ).rejects.toMatchObject({ code: "duplicateMessage" });
+  });
+
+  it("stops at any other error", async () => {
+    const { adapter, space } = await prime();
+    space.send.mockRejectedValueOnce(new Error("timeout"));
+
+    await expect(
+      adapter.postMessage(
+        threadId,
+        { raw: "hi", files },
+        { clientMessageId: "order-1" }
+      )
+    ).rejects.toThrow("timeout");
+    expect(space.send).toHaveBeenCalledOnce();
+  });
+
+  it("passes the id through for modal polls", async () => {
+    const { adapter, space } = await prime();
+
+    await adapter.openModal(
+      threadId,
+      {
+        type: "modal",
+        callbackId: "survey",
+        title: "Survey",
+        children: [
+          {
+            type: "select",
+            id: "answer",
+            label: "Answer",
+            options: [
+              { label: "Yes", value: "y" },
+              { label: "No", value: "n" },
+            ],
+          },
+        ],
+      },
+      undefined,
+      { clientMessageId: "poll-1" }
+    );
+
+    expect(space.send.mock.calls[0]?.[1]).toEqual({
+      clientMessageId: "poll-1",
+    });
+  });
+});
+
+describe("Spectrum 12 inbound events", () => {
+  it("maps a native vote by poll GUID when it carries no title", async () => {
+    const adapter = cloudAdapter();
+    await init(adapter);
+    const { space } = await primeInbound(adapter, {
+      chatGuid: "iMessage;-;+1234567890",
+      sendResult: { id: "poll-guid" },
+    });
+    await adapter.openModal("imessage:iMessage;-;+1234567890", {
+      type: "modal",
+      callbackId: "survey",
+      title: "Survey",
+      children: [
+        {
+          type: "select",
+          id: "answer",
+          label: "Answer",
+          options: [
+            { label: "Yes", value: "y" },
+            { label: "No", value: "n" },
+          ],
+        },
+      ],
+    });
+
+    pushInbound([
+      space,
+      makeMessage("vote", space, {
+        type: "poll_option",
+        selected: true,
+        poll: { pollMessageGuid: "poll-guid", options: [] },
+        option: { title: "No" },
+      }),
+    ]);
+
+    await vi.waitFor(() =>
+      expect(mockChat.processModalSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          values: { answer: "n" },
+          viewId: "poll-guid",
+        }),
+        undefined,
+        expect.anything()
+      )
+    );
+  });
+
+  it("does not surface read receipts or poll snapshots as messages", async () => {
+    const adapter = cloudAdapter();
+    await init(adapter);
+    const { space } = await primeInbound(adapter, {
+      chatGuid: "iMessage;-;+1234567890",
+    });
+
+    pushInbound([space, makeMessage("read", space, { type: "read" })]);
+    pushInbound([
+      space,
+      makeMessage("poll", space, {
+        type: "poll",
+        change: "optionAdded",
+        options: [],
+      }),
+    ]);
+    pushInbound([
+      space,
+      makeMessage("after", space, { type: "text", text: "after" }),
+    ]);
+
+    await vi.waitFor(() =>
+      expect(
+        mockChat.processMessage.mock.calls.map((call) => call[2].id)
+      ).toEqual(["in-msg-1", "after"])
+    );
+  });
+});
+
 describe("deriveAddress", () => {
   it("strips scheme and defaults the port to 443", () => {
     expect(deriveAddress("https://example.com")).toBe("example.com:443");
