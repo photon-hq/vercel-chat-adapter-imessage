@@ -11,9 +11,9 @@ export interface ResolvedVote {
  * Tracks Chat SDK modals that were rendered as iMessage native polls and maps
  * inbound votes back to them.
  *
- * iMessage `poll_option` votes carry no poll GUID — only the poll title and the
- * chosen option's title — so votes are matched by `${chatGuid}::${pollTitle}`
- * and the Chat SDK option `value` is recovered from the stored option list.
+ * Native votes carry the poll message GUID, which is the modal's `viewId`, and
+ * no title. Votes without a GUID fall back to `${chatGuid}::${pollTitle}`. The
+ * Chat SDK option `value` is recovered from the stored option list.
  *
  * Entries are retained (not deleted on the first vote) so multi-participant
  * polls keep resolving, and bounded with FIFO eviction so the map cannot grow
@@ -21,6 +21,7 @@ export interface ResolvedVote {
  */
 export class ModalPollRegistry {
   private readonly byTitle = new Map<string, ModalPollMeta>();
+  private readonly byViewId = new Map<string, ModalPollMeta>();
   private readonly maxEntries: number;
 
   constructor(maxEntries = DEFAULT_MAX_MODALS) {
@@ -28,24 +29,16 @@ export class ModalPollRegistry {
   }
 
   register(chatGuid: string, title: string, meta: ModalPollMeta): void {
-    const key = titleKey(chatGuid, title);
-    // Re-registering moves the key to the most-recent position.
-    this.byTitle.delete(key);
-    this.byTitle.set(key, meta);
-    if (this.byTitle.size > this.maxEntries) {
-      const oldest = this.byTitle.keys().next().value;
-      if (oldest !== undefined) {
-        this.byTitle.delete(oldest);
-      }
-    }
+    this.remember(this.byTitle, titleKey(chatGuid, title), meta);
+    this.remember(this.byViewId, meta.viewId, meta);
   }
 
   resolveVote(
     chatGuid: string,
-    pollTitle: string,
+    poll: { pollMessageGuid?: string; title?: string },
     optionTitle: string
   ): ResolvedVote | undefined {
-    const meta = this.byTitle.get(titleKey(chatGuid, pollTitle));
+    const meta = this.findPoll(chatGuid, poll);
     if (!meta) {
       return;
     }
@@ -55,6 +48,34 @@ export class ModalPollRegistry {
       return;
     }
     return { meta, value: option.value };
+  }
+
+  private remember(
+    polls: Map<string, ModalPollMeta>,
+    key: string,
+    meta: ModalPollMeta
+  ): void {
+    // Re-registering moves the key to the most-recent position.
+    polls.delete(key);
+    polls.set(key, meta);
+    if (polls.size > this.maxEntries) {
+      const oldest = polls.keys().next().value;
+      if (oldest !== undefined) {
+        polls.delete(oldest);
+      }
+    }
+  }
+
+  private findPoll(
+    chatGuid: string,
+    poll: { pollMessageGuid?: string; title?: string }
+  ): ModalPollMeta | undefined {
+    if (poll.pollMessageGuid) {
+      return this.byViewId.get(poll.pollMessageGuid);
+    }
+    return poll.title
+      ? this.byTitle.get(titleKey(chatGuid, poll.title))
+      : undefined;
   }
 }
 

@@ -1,4 +1,11 @@
-import { attachment, type ContentBuilder } from "@spectrum-ts/core";
+import {
+  attachment,
+  type ContentBuilder,
+  type ContentInput,
+  type SendOptions,
+  type Message as SpectrumMessage,
+  type Space as SpectrumSpace,
+} from "@spectrum-ts/core";
 import type { FileUpload } from "chat";
 import { lookup as lookupMimeType } from "mime-types";
 
@@ -26,3 +33,23 @@ export async function fileToAttachment(
 
   return attachment(buffer, { name, mimeType });
 }
+
+export const sendContent = (
+  space: SpectrumSpace,
+  content: ContentInput,
+  options?: SendOptions
+): Promise<SpectrumMessage | undefined> =>
+  options ? space.send(content, options) : space.send(content);
+
+/** One key identifies one iMessage, so later parts need their own stable key. */
+export const partSendOptions = (
+  options: SendOptions | undefined,
+  index: number
+): SendOptions | undefined =>
+  options?.clientMessageId && index > 0
+    ? { ...options, clientMessageId: `${options.clientMessageId}:${index}` }
+    : options;
+
+export const isDuplicateMessageError = (error: unknown): boolean =>
+  error instanceof Error &&
+  (error as { code?: unknown }).code === "duplicateMessage";
