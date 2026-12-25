@@ -56,6 +56,31 @@ export function buildChatMessageFromFields(
   });
 }
 
+const EVENT_CONTENT_TYPES: ReadonlySet<string> = new Set([
+  "addMember",
+  "removeMember",
+  "leaveSpace",
+  "rename",
+  "avatar",
+  "typing",
+  "read",
+]);
+
+/**
+ * Whether content reports chat activity instead of something a person said.
+ * Surfacing it would hand bots an empty message to answer. Poll snapshots
+ * (`change` set) count: native iMessage polls carry no title.
+ */
+export function isEventContent(content: {
+  change?: unknown;
+  type?: string;
+}): boolean {
+  return (
+    (content.type !== undefined && EVENT_CONTENT_TYPES.has(content.type)) ||
+    (content.type === "poll" && content.change !== undefined)
+  );
+}
+
 /** Build the Chat SDK `Message` the adapter surfaces from a spectrum-ts Message. */
 export function buildChatMessage(
   message: SpectrumMessage,
@@ -80,7 +105,7 @@ function extractText(content: SpectrumContent): string {
     case "richlink":
       return String(content.url);
     case "poll":
-      return content.title;
+      return content.title ?? "";
     case "reply":
       return content.content ? extractText(content.content) : "";
     case "group":

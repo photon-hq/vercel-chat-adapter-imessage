@@ -5,6 +5,7 @@ import {
   type ContentBuilder,
   markdown as markdownContent,
   poll as pollContent,
+  type SendOptions,
   Spectrum,
   type SpectrumInstance,
   type Message as SpectrumMessage,
@@ -50,9 +51,14 @@ import {
 } from "./effects";
 import { InboundCache } from "./internal/cache";
 import { MessagePump } from "./internal/gateway";
-import { buildChatMessage } from "./internal/inbound";
+import { buildChatMessage, isEventContent } from "./internal/inbound";
 import { ModalPollRegistry } from "./internal/modals";
-import { fileToAttachment } from "./internal/outbound";
+import {
+  fileToAttachment,
+  isDuplicateMessageError,
+  partSendOptions,
+  sendContent,
+} from "./internal/outbound";
 import {
   buildInboundReaction,
   emojiToTapback,
@@ -77,21 +83,6 @@ import type { IMessageClientEntry, iMessageThreadId } from "./types";
 import { resolveVoice, type VoiceInput, type VoiceOptions } from "./voice";
 
 const TYPING_DURATION_MS = 3000;
-
-/**
- * Content types that describe conversation events, not user messages.
- * spectrum-ts v9+ surfaces group membership changes, renames, and avatar
- * updates on `app.messages` (and in webhook deliveries) as inbound messages;
- * forwarding them to the Chat SDK would surface phantom empty-text messages.
- */
-const EVENT_CONTENT_TYPES = new Set([
-  "addMember",
-  "removeMember",
-  "leaveSpace",
-  "rename",
-  "avatar",
-  "typing",
-]);
 
 export class iMessageAdapter implements Adapter {
   readonly name = "imessage";
@@ -295,32 +286,54 @@ export class iMessageAdapter implements Adapter {
     };
   }
 
+  /**
+   * Post a message. Pass `options.clientMessageId` to make a retry safe: the
+   * retry delivers only what an earlier attempt did not. Text and each file are
+   * separate iMessages, so every part after the first gets an id derived from
+   * its position; retry with the same message content. Throws the server's
+   * `duplicateMessage` error when every part was already handled.
+   */
   async postMessage(
     threadId: string,
-    message: AdapterPostableMessage
+    message: AdapterPostableMessage,
+    options?: SendOptions
   ): Promise<RawMessage> {
     const space = await this.requireSpace(threadId, "postMessage");
     const { body, content } = this.toSpectrumContent(message);
-    const files = extractFiles(message);
+    const hasText = Boolean(body && body.trim().length > 0);
+    const parts = [
+      ...(hasText ? [content] : []),
+      ...extractFiles(message).map((file) => () => fileToAttachment(file)),
+    ];
 
     let first: SpectrumMessage | undefined;
-    if (body && body.trim().length > 0) {
-      first = (await space.send(content)) ?? first;
-    }
-    for (const file of files) {
-      const sent =
-        (await space.send(await fileToAttachment(file))) ?? undefined;
-      first ??= sent;
+    let duplicate: unknown;
+    for (const [index, part] of parts.entries()) {
+      try {
+        const sent = await sendContent(
+          space,
+          typeof part === "function" ? await part() : part,
+          partSendOptions(options, index)
+        );
+        first ??= sent;
+      } catch (error) {
+        if (!isDuplicateMessageError(error)) {
+          throw error;
+        }
+        duplicate ??= error;
+      }
     }
 
-    if (!first) {
-      throw new ValidationError(
-        "imessage",
-        "postMessage requires non-empty text or at least one attachment"
-      );
+    if (first) {
+      return { id: first.id, threadId, raw: first };
     }
-
-    return { id: first.id, threadId, raw: first };
+    if (duplicate) {
+      throw duplicate;
+    }
+    throw new ValidationError(
+      "imessage",
+      "postMessage requires non-empty text or at least one attachment"
+    );
   }
 
   /**
@@ -618,7 +631,8 @@ export class iMessageAdapter implements Adapter {
   async openModal(
     triggerId: string,
     modal: ModalElement,
-    contextId?: string
+    contextId?: string,
+    options?: SendOptions
   ): Promise<{ viewId: string }> {
     const select = modal.children.find(
       (c): c is SelectElement => c.type === "select"
@@ -641,7 +655,11 @@ export class iMessageAdapter implements Adapter {
     const { chatGuid } = decodeThreadId(triggerId);
     const space = await this.requireSpace(triggerId, "openModal");
 
-    const sent = await space.send(pollContent(modal.title, labels));
+    const sent = await sendContent(
+      space,
+      pollContent(modal.title, labels),
+      options
+    );
     const viewId = sent?.id ?? `poll-${Date.now()}`;
 
     this.modals.register(chatGuid, modal.title, {
@@ -765,10 +783,7 @@ export class iMessageAdapter implements Adapter {
       );
       return;
     }
-    if (
-      message.content?.type &&
-      EVENT_CONTENT_TYPES.has(message.content.type)
-    ) {
+    if (message.content?.type && isEventContent(message.content)) {
       return;
     }
 
@@ -811,7 +826,7 @@ export class iMessageAdapter implements Adapter {
       );
       return;
     }
-    if (EVENT_CONTENT_TYPES.has(contentType)) {
+    if (isEventContent(message.content)) {
       return;
     }
 
@@ -868,7 +883,7 @@ export class iMessageAdapter implements Adapter {
 
     const resolved = this.modals.resolveVote(
       space.id,
-      content.poll.title,
+      content.poll,
       content.option.title
     );
     if (!resolved) {
