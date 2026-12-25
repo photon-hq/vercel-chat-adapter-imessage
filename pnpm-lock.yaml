@@ -16,11 +16,11 @@ importers:
         specifier: ^4.32.0
         version: 4.32.0(zod@4.4.3)
       '@spectrum-ts/core':
-        specifier: 12.18.0
-        version: 12.18.0(typescript@5.9.3)
+        specifier: 12.19.0
+        version: 12.19.0(typescript@5.9.3)
       '@spectrum-ts/imessage':
-        specifier: 12.18.0
-        version: 12.18.0(@spectrum-ts/core@12.18.0(typescript@5.9.3))(typescript@5.9.3)
+        specifier: 12.19.0
+        version: 12.19.0(@spectrum-ts/core@12.19.0(typescript@5.9.3))(typescript@5.9.3)
       mime-types:
         specifier: ^3.0.2
         version: 3.0.2
@@ -639,8 +639,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@spectrum-ts/core@12.18.0':
-    resolution: {integrity: sha512-FXoXBOmeup4sA061/AA9t6zeF3/gSUe4T0akr6ZTC4KddGQymFGgsEhwm70tcp+dGQ8hSMiMLDqUkcY87iP47A==}
+  '@spectrum-ts/core@12.19.0':
+    resolution: {integrity: sha512-uw2wSk7zX8sTwVg8ojoUhB4xpXpWIg1FIrkw/hQG5pJyRWfo5GlxcDW6+/njHkCNi/qhH/kqtj2UFv2ip4WPOQ==}
     peerDependencies:
       ffmpeg-static: ^5
       typescript: ^5 || ^6.0.0
@@ -648,8 +648,8 @@ packages:
       ffmpeg-static:
         optional: true
 
-  '@spectrum-ts/imessage@12.18.0':
-    resolution: {integrity: sha512-d5RFD78Iwr+Ov4VpSKvIZXNnkMbh9RXTZXDYDw8Vg8Ugl/njVnGryaBB6H/ucp+QOKToiWCGC4ptqGg6QyJ8dQ==}
+  '@spectrum-ts/imessage@12.19.0':
+    resolution: {integrity: sha512-hE+a89FuTOtwbiteUDVq76z3FRyZP8WpNMlt+APh32AxcsT4e6qZ5NTIzt2UmvLm+lGpgXRbBoiUHWRNR6C4CA==}
     peerDependencies:
       '@spectrum-ts/core': ^12.0.0
       typescript: ^5 || ^6.0.0
@@ -2083,7 +2083,7 @@ snapshots:
   '@rollup/rollup-win32-x64-msvc@4.62.2':
     optional: true
 
-  '@spectrum-ts/core@12.18.0(typescript@5.9.3)':
+  '@spectrum-ts/core@12.19.0(typescript@5.9.3)':
     dependencies:
       '@photon-ai/otel': 3.10.0
       '@photon-ai/proto': 0.2.4
@@ -2098,12 +2098,12 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@spectrum-ts/imessage@12.18.0(@spectrum-ts/core@12.18.0(typescript@5.9.3))(typescript@5.9.3)':
+  '@spectrum-ts/imessage@12.19.0(@spectrum-ts/core@12.19.0(typescript@5.9.3))(typescript@5.9.3)':
     dependencies:
       '@grpc/grpc-js': 1.14.4
       '@photon-ai/advanced-imessage': 2.5.0(@grpc/grpc-js@1.14.4)(nice-grpc-common@2.0.3)(nice-grpc@2.1.16)
       '@photon-ai/otel': 3.10.0
-      '@spectrum-ts/core': 12.18.0(typescript@5.9.3)
+      '@spectrum-ts/core': 12.19.0(typescript@5.9.3)
       lru-cache: 11.5.2
       marked: 18.0.6
       nice-grpc: 2.1.16
